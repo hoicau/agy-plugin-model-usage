@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Model Usage Monitor</title>
+  <style>
+/*__INLINE_CSS__*/
+  </style>
+</head>
+<body>
+  <div id="app" class="container">
+    <header class="page-header">
+      <div class="header-left">
+        <h1 class="page-title">Model Usage Monitor</h1>
+      </div>
+      <div class="header-actions">
+        <label class="checkbox-label">
+          <input type="checkbox" id="auto-refresh-toggle" checked />
+          <span>Auto-refresh</span>
+        </label>
+        <button type="button" id="refresh-btn" class="btn btn-secondary">Refresh</button>
+      </div>
+    </header>
+
+    <section class="panel live-quota-panel" id="live-quota-panel">
+      <div class="panel-header">
+        <div class="panel-title-group">
+          <h2 class="panel-title">Live Account Quota</h2>
+        </div>
+      </div>
+      <div id="live-quota-groups" class="live-groups">
+        <div class="empty-state">Fetching real-time account quota...</div>
+      </div>
+    </section>
+
+    <section class="analysis-section">
+      <div class="analysis-header">
+        <h2 class="section-title">Usage Breakdown Range</h2>
+        <div class="range-tabs" id="range-tabs" role="tablist" aria-label="Usage time range">
+          <button type="button" class="range-tab" data-range="5h" role="tab">5h</button>
+          <button type="button" class="range-tab active" data-range="24h" role="tab">24h</button>
+          <button type="button" class="range-tab" data-range="7d" role="tab">7d</button>
+          <button type="button" class="range-tab" data-range="30d" role="tab">30d</button>
+          <button type="button" class="range-tab" data-range="all" role="tab">All</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <article class="kpi-card">
+          <div class="kpi-label">Total Tokens</div>
+          <div class="kpi-value" id="kpi-total">--</div>
+          <div class="kpi-sub" id="kpi-total-sub">0 calls · 0 conversations</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Cache Hit Rate</div>
+          <div class="kpi-value" id="kpi-cache-rate">--%</div>
+          <div class="kpi-sub" id="kpi-cache-sub">Cache read 0</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">New Input Tokens</div>
+          <div class="kpi-value" id="kpi-input">--</div>
+          <div class="kpi-sub">Non-cached input</div>
+        </article>
+        <article class="kpi-card">
+          <div class="kpi-label">Output Tokens</div>
+          <div class="kpi-value" id="kpi-output">--</div>
+          <div class="kpi-sub">Thinking &amp; responses</div>
+        </article>
+      </div>
+    </section>
+
+    <section class="panel models-panel">
+      <div class="panel-header">
+        <h2 class="panel-title">Usage by Model</h2>
+      </div>
+      <div id="models-list" class="models-list">
+        <div class="empty-state">No usage data yet</div>
+      </div>
+    </section>
+
+    <div id="error-banner" class="error-banner" hidden></div>
+  </div>
+
+  <script>
+/*__INLINE_JS__*/
+  </script>
+</body>
+</html>

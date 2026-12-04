@@ -1,0 +1,12 @@
+{
+  "name": "model-usage",
+  "displayName": "Model Usage",
+  "description": "Local Model Usage Monitor dashboard showing 5-hour and 7-day rolling quota estimates, token usage breakdown, cache hit rate, and per-model distribution.",
+  "logo": "assets/logo.svg",
+  "version": "1.2.0",
+  "suggestedPrompts": [
+    "Open the Model Usage dashboard",
+    "Show my token usage over the last 24 hours",
+    "Check my 5-hour and 7-day rolling model quota"
+  ]
+}
