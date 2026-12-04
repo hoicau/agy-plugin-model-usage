@@ -30,3 +30,7 @@ pnpm run build
 ```
 
 `server.mjs` reads `dist/app.html` on every view open, so UI changes take effect immediately on reopen.
+
+## License
+
+[MIT](LICENSE) Copyright (c) 2026 hoicau
