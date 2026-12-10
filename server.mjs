@@ -91,9 +91,22 @@ function parseTranscriptFile(filePath, convId) {
       if (input === 0 && cache === 0 && output === 0) continue;
       const ts = obj.created_at ? Date.parse(obj.created_at) : NaN;
       if (!Number.isFinite(ts)) continue;
-      const model = typeof obj.model === 'string' && obj.model.trim()
+      const rawModel = typeof obj.model === 'string' && obj.model.trim()
         ? obj.model.trim()
-        : 'unknown';
+        : typeof obj.model_id === 'string' && obj.model_id.trim()
+          ? obj.model_id.trim()
+          : typeof obj.model_name === 'string' && obj.model_name.trim()
+            ? obj.model_name.trim()
+            : '';
+
+      let model = rawModel;
+      if (!model) {
+        if (obj.source === 'SYSTEM' && typeof obj.type === 'string' && obj.type.trim()) {
+          model = `system:${obj.type.trim().toLowerCase()}`;
+        } else {
+          model = 'unrecorded';
+        }
+      }
       records.push({ convId, ts, model, input, cache, output });
     } catch {
       // Ignore malformed or partial line during concurrent writes
@@ -167,14 +180,62 @@ function scanAllRecords() {
   return allRecords;
 }
 
+const EFFORT_LEVELS = new Set([
+  'minimal',
+  'low',
+  'medium',
+  'high',
+  'xhigh',
+  'max',
+  'thinking',
+]);
+
+const UPPERCASE_TOKENS = new Set(['gpt', 'oss', 'agy']);
+
+function formatToken(part) {
+  const lower = part.toLowerCase();
+  if (UPPERCASE_TOKENS.has(lower)) return lower.toUpperCase();
+  return part.charAt(0).toUpperCase() + part.slice(1);
+}
+
 function formatModelName(id) {
-  if (!id || id === 'unknown') return 'Unknown Model';
+  if (!id || id === 'unrecorded') return 'Unrecorded (No Model ID)';
+  if (id.startsWith('system:')) {
+    const kind = id
+      .slice('system:'.length)
+      .split(/[-_]+/)
+      .filter(Boolean)
+      .map(formatToken)
+      .join(' ');
+    return kind ? `System ${kind}` : 'System';
+  }
+
   const base = id.includes('/') ? id.split('/').pop() : id;
-  return base
-    .split(/[-_]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(' ');
+  const rawParts = base.split(/[-_]+/).filter(Boolean);
+  if (rawParts.length === 0) return id;
+
+  let effort = null;
+  if (rawParts.length > 1 && EFFORT_LEVELS.has(rawParts[rawParts.length - 1].toLowerCase())) {
+    effort = formatToken(rawParts.pop());
+  }
+
+  // Merge consecutive short numeric version segments (e.g., claude-opus-5-5 -> 5.5)
+  const merged = [];
+  for (const part of rawParts) {
+    if (
+      merged.length > 0
+      && /^\d{1,2}$/.test(part)
+      && /^\d{1,2}(\.\d{1,2})*$/.test(merged[merged.length - 1])
+    ) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]}.${part}`;
+    } else {
+      merged.push(formatToken(part));
+    }
+  }
+
+  const label = merged.join(' ');
+  if (!label) return id;
+  return effort ? `${label} (${effort})` : label;
 }
 
 const RANGE_MS = {
