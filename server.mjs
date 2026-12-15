@@ -63,6 +63,118 @@ function saveSettings(partial) {
 // In-memory cache of parsed transcript.jsonl files keyed by absolute path
 const fileCache = new Map();
 
+// Persistent usage ledger keyed by convId so deleted conversations retain their usage history
+const LEDGER_VERSION = 1;
+const LEDGER_SYNC_INTERVAL_MS = 30_000;
+let ledgerConversations = null;
+
+function getUsageLedgerPath() {
+  return path.join(dataDir, 'usage-ledger.json');
+}
+
+function loadUsageLedger() {
+  const map = new Map();
+  try {
+    const raw = fs.readFileSync(getUsageLedgerPath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    const convs = parsed && typeof parsed === 'object' ? parsed.conversations : null;
+    if (convs && typeof convs === 'object') {
+      for (const [convId, entries] of Object.entries(convs)) {
+        if (!Array.isArray(entries)) continue;
+        const records = [];
+        for (const item of entries) {
+          if (!Array.isArray(item) || item.length < 5) continue;
+          const ts = Number(item[0]);
+          const model = typeof item[1] === 'string' && item[1] ? item[1] : 'unrecorded';
+          const input = Number(item[2] || 0);
+          const cache = Number(item[3] || 0);
+          const output = Number(item[4] || 0);
+          if (!Number.isFinite(ts)) continue;
+          if (input === 0 && cache === 0 && output === 0) continue;
+          records.push({ convId, ts, model, input, cache, output });
+        }
+        if (records.length > 0) {
+          map.set(convId, records);
+        }
+      }
+    }
+  } catch {
+    // No ledger on disk yet or unreadable
+  }
+  return map;
+}
+
+function ensureUsageLedgerLoaded() {
+  if (ledgerConversations === null) {
+    ledgerConversations = loadUsageLedger();
+  }
+  return ledgerConversations;
+}
+
+function saveUsageLedger(map) {
+  try {
+    const conversations = {};
+    for (const [convId, records] of map.entries()) {
+      if (!records || records.length === 0) continue;
+      conversations[convId] = records.map((r) => [r.ts, r.model, r.input, r.cache, r.output]);
+    }
+    fs.mkdirSync(dataDir, { recursive: true });
+    const target = getUsageLedgerPath();
+    const tmp = `${target}.${process.pid}.tmp`;
+    fs.writeFileSync(
+      tmp,
+      JSON.stringify({ version: LEDGER_VERSION, conversations }),
+      'utf8',
+    );
+    fs.renameSync(tmp, target);
+  } catch {
+    // Non-fatal
+  }
+}
+
+function recordsEqual(a, b) {
+  if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    const x = a[i];
+    const y = b[i];
+    if (
+      x.ts !== y.ts
+      || x.model !== y.model
+      || x.input !== y.input
+      || x.cache !== y.cache
+      || x.output !== y.output
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function mergeConversationRecords(existing, incoming) {
+  if (!existing || existing.length === 0) return incoming;
+  if (incoming.length >= existing.length) return incoming;
+
+  // Preserve existing records if a transcript was truncated, and append any unseen records
+  const counts = new Map();
+  for (const r of existing) {
+    const key = `${r.ts}|${r.model}|${r.input}|${r.cache}|${r.output}`;
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const merged = [...existing];
+  for (const r of incoming) {
+    const key = `${r.ts}|${r.model}|${r.input}|${r.cache}|${r.output}`;
+    const remaining = counts.get(key) || 0;
+    if (remaining > 0) {
+      counts.set(key, remaining - 1);
+    } else {
+      merged.push(r);
+    }
+  }
+  return merged;
+}
+
 function getBrainDirs() {
   const geminiRoot = path.join(os.homedir(), '.gemini');
   const dirs = new Set();
@@ -152,29 +264,49 @@ function scanAllRecords() {
     }
   }
 
-  const allRecords = [];
+  const ledger = ensureUsageLedgerLoaded();
+  let ledgerDirty = false;
+
   for (const { transcriptPath, stat, convId } of bestByConvId.values()) {
     seenPaths.add(transcriptPath);
     const cached = fileCache.get(transcriptPath);
+    let records;
     if (cached && cached.mtimeMs === stat.mtimeMs && cached.size === stat.size) {
-      for (const r of cached.records) allRecords.push(r);
-      continue;
+      records = cached.records;
+    } else {
+      try {
+        records = parseTranscriptFile(transcriptPath, convId);
+        fileCache.set(transcriptPath, { mtimeMs: stat.mtimeMs, size: stat.size, records });
+      } catch {
+        // Skip unreadable file
+        continue;
+      }
     }
 
-    try {
-      const records = parseTranscriptFile(transcriptPath, convId);
-      fileCache.set(transcriptPath, { mtimeMs: stat.mtimeMs, size: stat.size, records });
-      for (const r of records) allRecords.push(r);
-    } catch {
-      // Skip unreadable file
+    if (records.length > 0) {
+      const existing = ledger.get(convId);
+      const merged = mergeConversationRecords(existing, records);
+      if (!recordsEqual(existing, merged)) {
+        ledger.set(convId, merged);
+        ledgerDirty = true;
+      }
     }
   }
 
-  // Prune removed files
+  // Prune removed files from the parse cache (their usage remains preserved in the ledger)
   for (const cachedPath of fileCache.keys()) {
     if (!seenPaths.has(cachedPath)) {
       fileCache.delete(cachedPath);
     }
+  }
+
+  if (ledgerDirty) {
+    saveUsageLedger(ledger);
+  }
+
+  const allRecords = [];
+  for (const records of ledger.values()) {
+    for (const r of records) allRecords.push(r);
   }
 
   return allRecords;
@@ -782,7 +914,7 @@ rl.on('line', (line) => {
   handleRequest(msg);
 });
 
-// Pre-warm transcript cache and live quota shortly after startup without blocking initialize
+// Pre-warm transcript cache, persistent ledger, and live quota shortly after startup
 setTimeout(() => {
   try {
     scanAllRecords();
@@ -798,3 +930,12 @@ setTimeout(() => {
     void startRealtimeQuotaFetch();
   }
 }, 100).unref();
+
+// Periodically sync transcripts into the persistent ledger so deleted conversations are not lost
+setInterval(() => {
+  try {
+    scanAllRecords();
+  } catch {
+    // ignore
+  }
+}, LEDGER_SYNC_INTERVAL_MS).unref();
