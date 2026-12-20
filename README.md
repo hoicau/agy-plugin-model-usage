@@ -33,4 +33,4 @@ pnpm run build
 
 ## License
 
-[MIT](LICENSE) Copyright (c) 2026 hoicau
+[MIT + No Claude (MITNC-1.0)](LICENSE) Copyright (c) 2026 hoicau
